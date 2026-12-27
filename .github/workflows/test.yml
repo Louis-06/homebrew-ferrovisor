@@ -44,6 +44,8 @@ jobs:
           codesign --verify --deep --strict "$app"
           fvctl --version | grep -F "$want"
       - name: Style and audit
+        env:
+          HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }} # read-only, avoids the anonymous rate limit
         run: |
           brew style "$CASK"
           brew audit --cask --online "$CASK"
