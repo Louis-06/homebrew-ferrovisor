@@ -1,0 +1,62 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cask:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      HOMEBREW_NO_ANALYTICS: 1
+      CASK: louis-06/ferrovisor/ferrovisor
+      DATA: Library/Application Support/Ferrovisor
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Tap this commit
+        run: |
+          git switch -C main
+          brew update --quiet
+          brew tap louis-06/ferrovisor "$GITHUB_WORKSPACE"
+      - name: Install
+        run: |
+          mkdir -p "$HOME/$DATA/VMs" && echo keep > "$HOME/$DATA/VMs/witness"
+          brew install --cask "$CASK"
+      - name: Check the installed copy
+        run: |
+          want=$(sed -n 's/^  version "\(.*\)"/\1/p' Casks/ferrovisor.rb)
+          app=/Applications/Ferrovisor.app
+          got=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")
+          test "$got" = "$want"
+          codesign --verify --deep --strict "$app"
+          fvctl --version | grep -F "$want"
+      - name: Style and audit
+        run: |
+          brew style "$CASK"
+          brew audit --cask --online "$CASK"
+          brew livecheck --cask "$CASK"
+      - name: Replace a copy installed by hand
+        run: |
+          brew uninstall --cask "$CASK"
+          test ! -e /Applications/Ferrovisor.app
+          mkdir -p /Applications/Ferrovisor.app/Contents
+          brew install --cask --force "$CASK"
+          fvctl --version
+      - name: Uninstall keeps the virtual machines
+        run: |
+          brew uninstall --cask --zap "$CASK"
+          test ! -e /Applications/Ferrovisor.app
+          test "$(cat "$HOME/$DATA/VMs/witness")" = keep
